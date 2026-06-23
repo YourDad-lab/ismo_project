@@ -164,35 +164,35 @@ erDiagram
     profiles {
         uuid id PK
         string name
-        string email "UNIQUE"
+        string email
         timestamptz created_at
     }
 
     projects {
         uuid id PK
-        uuid user_id FK "References profiles(id)"
+        uuid user_id FK
         string name
-        string description "Nullable"
-        string status "Default: 'Not Started'"
-        date start_date "Nullable"
-        date end_date "Nullable"
+        string description
+        string status
+        date start_date
+        date end_date
         timestamptz created_at
     }
 
     tasks {
         uuid id PK
-        uuid project_id FK "References projects(id)"
+        uuid project_id FK
         string name
-        string description "Nullable"
-        string priority "Default: 'Medium'"
-        string status "Default: 'Pending'"
-        date due_date "Nullable"
+        string description
+        string priority
+        string status
+        date due_date
         timestamptz created_at
     }
 
     activities {
         uuid id PK
-        uuid user_id FK "References profiles(id)"
+        uuid user_id FK
         string message
         string type
         timestamptz created_at
