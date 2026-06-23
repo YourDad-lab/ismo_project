@@ -4,7 +4,7 @@ import { SVGDonutChart, SVGDualLineChart, SVGBarChart } from '../UI/SVGCharts';
 import { Calendar, ChevronRight, TrendingUp } from 'lucide-react';
 
 const Analytics = () => {
-  const { projects, tasks, activities, setActiveTab, setSelectedProjectId } = useContext(AppContext);
+  const { projects, tasks, activities, weeklySessionData, setActiveTab, setSelectedProjectId } = useContext(AppContext);
 
   // 1. Calculate Project Statuses
   const notStarted = projects.filter(p => p.status === 'Not Started').length;
@@ -58,36 +58,8 @@ const Analytics = () => {
 
   const { seriesAdded, seriesCompleted } = getMonthlyTrend();
 
-  // 3. Real-Time Weekly Activity — tasks created per day of the current week (Mon–Sun)
-  const getWeeklyTaskData = () => {
-    const now = new Date();
-    // Find Monday of the current week (ISO week starts Monday)
-    const dayOfWeek = now.getDay(); // 0=Sun,1=Mon,...,6=Sat
-    const diffToMonday = (dayOfWeek === 0 ? -6 : 1 - dayOfWeek);
-    const monday = new Date(now);
-    monday.setHours(0, 0, 0, 0);
-    monday.setDate(now.getDate() + diffToMonday);
-
-    const dayLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-    const todayIdx = dayOfWeek === 0 ? 6 : dayOfWeek - 1; // index 0–6 (Mon=0)
-
-    return dayLabels.map((label, idx) => {
-      const dayStart = new Date(monday);
-      dayStart.setDate(monday.getDate() + idx);
-      const dayEnd = new Date(dayStart);
-      dayEnd.setHours(23, 59, 59, 999);
-
-      const count = tasks.filter(t => {
-        if (!t.created_at) return false;
-        const d = new Date(t.created_at);
-        return d >= dayStart && d <= dayEnd;
-      }).length;
-
-      return { label, value: count, isToday: idx === todayIdx };
-    });
-  };
-
-  const barChartData = getWeeklyTaskData();
+  // 3. Real-Time Weekly Activity — session duration per day of the current week (Mon–Sun)
+  const barChartData = weeklySessionData || [];
 
   // Compute week range label e.g. "Jun 23 – Jun 29"
   const getWeekRangeLabel = () => {
@@ -103,7 +75,10 @@ const Analytics = () => {
   };
 
   const weekRangeLabel = getWeekRangeLabel();
-  const totalThisWeek = barChartData.reduce((sum, d) => sum + d.value, 0);
+  const totalThisWeekMinutes = barChartData.reduce((sum, d) => sum + d.value, 0);
+  const totalThisWeekFormatted = totalThisWeekMinutes >= 60 
+    ? `${Math.floor(totalThisWeekMinutes / 60)}h ${Math.round(totalThisWeekMinutes % 60)}m` 
+    : `${Math.round(totalThisWeekMinutes)}m`;
 
   // 4. Filter Upcoming Tasks (Pending/In Progress sorted by due date)
   const upcomingTasks = tasks
@@ -118,6 +93,7 @@ const Analytics = () => {
 
   const formatRelativeTime = (isoString) => {
     if (!isoString) return '';
+    // eslint-disable-next-line react-hooks/purity
     const diffMs = Date.now() - new Date(isoString).getTime();
     const diffMins = Math.floor(diffMs / 60000);
     if (diffMins < 1) return 'just now';
@@ -178,14 +154,17 @@ const Analytics = () => {
               </div>
               <div className="flex flex-col items-end gap-1">
                 <span className="text-lg font-extrabold text-slate-800 dark:text-white font-outfit leading-none">
-                  {totalThisWeek}
+                  {totalThisWeekFormatted}
                 </span>
                 <span className="text-[10px] bg-primary-indigo/10 border border-primary-indigo/20 px-2 py-0.5 rounded-lg text-primary-indigo font-bold uppercase">
-                  Tasks Added
+                  Time Spent
                 </span>
               </div>
             </div>
-            <SVGBarChart data={barChartData} />
+            <SVGBarChart 
+              data={barChartData} 
+              valueFormatter={(val) => val >= 60 ? `${Math.floor(val/60)}h ${Math.round(val%60)}m` : `${Math.round(val)}m`}
+            />
           </div>
         </div>
 

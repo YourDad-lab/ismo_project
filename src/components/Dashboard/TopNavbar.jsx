@@ -44,6 +44,7 @@ const TopNavbar = () => {
    */
   const formatRelativeTime = (isoString) => {
     if (!isoString) return '';
+    // eslint-disable-next-line react-hooks/purity
     const diffMs = Date.now() - new Date(isoString).getTime();
     const diffMins = Math.floor(diffMs / 60000);
     if (diffMins < 1) return 'just now';

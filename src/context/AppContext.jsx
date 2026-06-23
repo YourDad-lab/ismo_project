@@ -1,4 +1,4 @@
-import { createContext, useState, useEffect, useCallback } from 'react';
+import { createContext, useState, useEffect, useCallback, useRef } from 'react';
 import * as authService from '../services/authService';
 import * as projectService from '../services/projectService';
 import * as taskService from '../services/taskService';
@@ -6,6 +6,74 @@ import * as activityService from '../services/activityService';
 
 // eslint-disable-next-line react-refresh/only-export-components
 export const AppContext = createContext();
+
+// ── Session duration helpers ───────────────────────────────────────────────
+// Each day's accumulated minutes are stored under:
+//   pf_session_<userId>_<YYYY-MM-DD>  (number, in minutes)
+// The current login start time is stored under:
+//   pf_session_<userId>_start          (ISO string)
+
+const sessionKey   = (uid, date) => `pf_session_${uid}_${date}`;
+const sessionStart = (uid)       => `pf_session_${uid}_start`;
+
+/** Returns YYYY-MM-DD string for a Date object (local time). */
+const toDateStr = (d) => {
+  const yyyy = d.getFullYear();
+  const mm   = String(d.getMonth() + 1).padStart(2, '0');
+  const dd   = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+};
+
+/** Flush elapsed minutes from startTime until now into per-day buckets. */
+const flushSession = (uid, startISO) => {
+  if (!uid || !startISO) return;
+  const start  = new Date(startISO);
+  const end    = new Date();
+  const elapsedMs = end - start;
+  if (elapsedMs <= 0) return;
+
+  // Split across midnight boundaries (handles sessions that cross days)
+  let cursor = new Date(start);
+  let remaining = elapsedMs;
+
+  while (remaining > 0 && cursor < end) {
+    const dayStr     = toDateStr(cursor);
+    const midnight   = new Date(cursor);
+    midnight.setHours(24, 0, 0, 0);
+    const chunkEnd  = midnight < end ? midnight : end;
+    const chunkMs   = chunkEnd - cursor;
+    const chunkMins = chunkMs / 60000;
+
+    const key  = sessionKey(uid, dayStr);
+    const prev = parseFloat(localStorage.getItem(key) || '0');
+    localStorage.setItem(key, String(prev + chunkMins));
+
+    remaining -= chunkMs;
+    cursor = chunkEnd;
+  }
+
+  // Remove the start key so we don't double-count
+  localStorage.removeItem(sessionStart(uid));
+};
+
+/** Read Mon-Sun minutes for the current ISO week. */
+const getWeeklySessionData = (uid) => {
+  const now        = new Date();
+  const dayOfWeek  = now.getDay(); // 0=Sun
+  const diffToMon  = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+  const monday     = new Date(now);
+  monday.setHours(0, 0, 0, 0);
+  monday.setDate(now.getDate() + diffToMon);
+  const todayIdx   = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+
+  const labels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  return labels.map((label, idx) => {
+    const day    = new Date(monday);
+    day.setDate(monday.getDate() + idx);
+    const mins   = parseFloat(localStorage.getItem(sessionKey(uid, toDateStr(day))) || '0');
+    return { label, value: Math.round(mins), isToday: idx === todayIdx };
+  });
+};
 
 export const AppProvider = ({ children }) => {
   // Auth state
@@ -40,6 +108,15 @@ export const AppProvider = ({ children }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState('dashboard');
   const [selectedProjectId, setSelectedProjectId] = useState(null);
+
+  // Session duration tracking
+  const [weeklySessionData, setWeeklySessionData] = useState([]);
+  const userIdRef = useRef(null); // always up-to-date uid for event handlers
+
+  /** Refresh the weekly session chart data from localStorage. */
+  const refreshSessionData = useCallback((uid) => {
+    setWeeklySessionData(getWeeklySessionData(uid));
+  }, []);
 
   // Dark mode persistence (pf_darkmode only — by design)
   useEffect(() => {
@@ -120,6 +197,14 @@ export const AppProvider = ({ children }) => {
         if (!profileError && profile) {
           setUser({ id: profile.id, name: profile.name, email: profile.email });
           await loadUserData(profile.id);
+
+          // Start a new session timer if one isn't already running
+          const uid = profile.id;
+          userIdRef.current = uid;
+          if (!localStorage.getItem(sessionStart(uid))) {
+            localStorage.setItem(sessionStart(uid), new Date().toISOString());
+          }
+          refreshSessionData(uid);
         }
       } finally {
         if (isMounted) {
@@ -137,6 +222,8 @@ export const AppProvider = ({ children }) => {
         setProjects([]);
         setTasks([]);
         setActivities([]);
+        setWeeklySessionData([]);
+        userIdRef.current = null;
       }
     });
 
@@ -144,7 +231,44 @@ export const AppProvider = ({ children }) => {
       isMounted = false;
       subscription?.unsubscribe();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Flush & refresh session duration when the tab becomes hidden or the page unloads
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      const uid = userIdRef.current;
+      if (!uid) return;
+      if (document.visibilityState === 'hidden') {
+        // Flush current session chunk to localStorage
+        flushSession(uid, localStorage.getItem(sessionStart(uid)));
+        refreshSessionData(uid);
+      } else {
+        // Tab is visible again — start a new timer
+        localStorage.setItem(sessionStart(uid), new Date().toISOString());
+      }
+    };
+
+    const handleBeforeUnload = () => {
+      const uid = userIdRef.current;
+      if (uid) flushSession(uid, localStorage.getItem(sessionStart(uid)));
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    // Refresh chart every 60 seconds while tab is active
+    const interval = setInterval(() => {
+      const uid = userIdRef.current;
+      if (uid) refreshSessionData(uid);
+    }, 60000);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      clearInterval(interval);
+    };
+  }, [refreshSessionData]);
 
   /**
    * Map raw Supabase sign-in errors into clear, user-facing messages.
@@ -205,6 +329,12 @@ export const AppProvider = ({ children }) => {
 
       setUser({ id: profile.id, name: profile.name, email: profile.email });
       await loadUserData(profile.id);
+
+      // Start session timer
+      const uid = profile.id;
+      userIdRef.current = uid;
+      localStorage.setItem(sessionStart(uid), new Date().toISOString());
+      refreshSessionData(uid);
     } finally {
       setAuthLoading(false);
     }
@@ -259,17 +389,25 @@ export const AppProvider = ({ children }) => {
 
   /**
    * Sign out the current user and clear all in-memory state.
+   * Flushes the current session duration before clearing state.
    */
   const logout = async () => {
+    // Flush session duration before clearing user
+    const uid = userIdRef.current;
+    if (uid) {
+      flushSession(uid, localStorage.getItem(sessionStart(uid)));
+    }
     await authService.signOut();
     setUser(null);
     setProjects([]);
     setTasks([]);
     setActivities([]);
+    setWeeklySessionData([]);
     setActiveTab('dashboard');
     setSelectedProjectId(null);
     setEmailConfirmationSent(false);
     setPendingEmail('');
+    userIdRef.current = null;
   };
 
   // ── Project CRUD (stubs — fully implemented in Task 10) ──────────────────
@@ -476,6 +614,9 @@ export const AppProvider = ({ children }) => {
       searchQuery,
       activeTab,
       selectedProjectId,
+
+      // Session analytics
+      weeklySessionData,
 
       // UI setters
       setDarkMode,

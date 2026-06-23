@@ -21,6 +21,7 @@ const ProjectDetail = () => {
   const [showTaskModal, setShowTaskModal] = useState(false);
   const [editingTask, setEditingTask] = useState(null);
   const [showProjectModal, setShowProjectModal] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
 
   const project = projects.find(p => p.id === selectedProjectId);
 
@@ -79,8 +80,6 @@ const ProjectDetail = () => {
     setEditingTask(null);
     setShowTaskModal(true);
   };
-
-  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
 
   const handleDeleteProject = () => {
     setDeleteConfirmOpen(true);

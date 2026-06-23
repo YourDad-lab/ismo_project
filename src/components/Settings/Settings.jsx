@@ -1,5 +1,5 @@
 import ProfileSettings from './ProfileSettings';
-import { User } from 'lucide-react';
+
 
 const Settings = () => {
 

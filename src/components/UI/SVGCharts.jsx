@@ -340,7 +340,7 @@ export const SVGDualLineChart = ({ seriesA, seriesB, labelA = 'Added', labelB = 
 // ----------------------------------------------------
 // 3. BAR CHART
 // ----------------------------------------------------
-export const SVGBarChart = ({ data }) => {
+export const SVGBarChart = ({ data, valueLabel = 'task', valueFormatter }) => {
   const [hoveredBar, setHoveredBar] = useState(null);
 
   const width = 460;
@@ -510,7 +510,7 @@ export const SVGBarChart = ({ data }) => {
             fontSize="11"
             fill="#CBD5E1"
           >
-            No tasks created this week yet
+            No activity this week yet
           </text>
         )}
       </svg>
@@ -526,7 +526,9 @@ export const SVGBarChart = ({ data }) => {
           }}
         >
           <span className="text-slate-300">{data[hoveredBar].label}{data[hoveredBar].isToday ? ' · Today' : ''}: </span>
-          <span className="text-indigo-300 font-bold">{data[hoveredBar].value} task{data[hoveredBar].value !== 1 ? 's' : ''}</span>
+          <span className="text-indigo-300 font-bold">
+            {valueFormatter ? valueFormatter(data[hoveredBar].value) : `${data[hoveredBar].value} ${valueLabel}${data[hoveredBar].value !== 1 ? 's' : ''}`}
+          </span>
         </div>
       )}
     </div>
