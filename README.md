@@ -164,7 +164,7 @@ erDiagram
     profiles {
         uuid id PK
         string name
-        string email UNIQUE
+        string email "UNIQUE"
         timestamptz created_at
     }
 
